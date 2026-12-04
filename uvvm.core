@@ -9,7 +9,7 @@ CAPI=2:
 #-----------------------------------------------------------------------------
 # Description: Library of UVVM BFMs for the Asylum testbenches, in the form
 #              of UVVM Light : one core, one VHDL library (asylum_uvvm),
-#              one package per BFM in src_bfm/, BFMs only (no VVC)
+#              one package per BFM in bfm/, BFMs only (no VVC)
 #-----------------------------------------------------------------------------
 # Copyright (c) 2026
 #-----------------------------------------------------------------------------
@@ -23,9 +23,14 @@ CAPI=2:
 # 2026-11-24  1.3.0    mrosiere rbb_bfm_pkg : OpenOCD remote_bitbang BFM ;
 #                               sim_openocd_* : co-simulation of the kit
 #                               asylum:verification:openocd (openocd.core)
+# 2026-12-04  1.4.0    mrosiere rbb_bfm_pkg : 'R' counted per transport,
+#                               answers without 'R' are errors,
+#                               rbb_check_answers ; testbenches : verdict
+#                               on the expected serious alerts ;
+#                               directory bfm/ (was src_bfm/)
 #-----------------------------------------------------------------------------
 
-name        : asylum:verification:uvvm:1.3.0
+name        : asylum:verification:uvvm:1.4.0
 description : UVVM BFMs of the Asylum testbenches
 
 #=========================================
@@ -33,12 +38,12 @@ filesets:
 #=========================================
 
   #---------------------------------------
-  src_bfm:
+  bfm:
   #---------------------------------------
     files        :
-      - src_bfm/apb_bfm_pkg.vhd
-      - src_bfm/jtag_bfm_pkg.vhd
-      - src_bfm/rbb_bfm_pkg.vhd
+      - bfm/apb_bfm_pkg.vhd
+      - bfm/jtag_bfm_pkg.vhd
+      - bfm/rbb_bfm_pkg.vhd
     file_type    : vhdlSource-2008
     logical_name : asylum_uvvm
     depend       :
@@ -130,7 +135,7 @@ filesets:
       - sim/openocd/tap.cfg : {file_type : user, copyto : openocd/tap.cfg}
     file_type    : vhdlSource-2008
     depend       :
-      - ">=asylum:verification:openocd:1.0.0"
+      - ">=asylum:verification:openocd:1.1.0"
 
 #=========================================
 targets:
@@ -141,7 +146,7 @@ targets:
   #---------------------------------------
     description     : Library only (no toplevel), used as a dependency
     filesets        :
-      - src_bfm
+      - bfm
     default_tool    : ghdl
 
   #---------------------------------------

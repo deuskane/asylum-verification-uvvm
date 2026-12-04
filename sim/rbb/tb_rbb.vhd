@@ -29,6 +29,9 @@
 -- Revisions  :
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created
+-- 2026-12-04  1.1      mrosiere Answers checked at the end of each scenario,
+--                               AXI-Stream monitor deaf in the UART mode
+--                               ; verdict : serious alerts as expected
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -81,6 +84,7 @@ architecture sim of tb_rbb is
   signal   s_tready       : std_logic;
   signal   m_tdata        : std_logic_vector(8-1 downto 0);
   signal   m_tvalid       : std_logic;
+  signal   axis_tvalid    : std_logic;                       -- m_tvalid seen by the AXI-Stream monitor (not in the UART mode)
   signal   m_tready       : std_logic := '1';                -- Answers always taken
   signal   tck            : std_logic;
   signal   tms            : std_logic;
@@ -132,13 +136,15 @@ begin  -- architecture sim
     ,tdo_i           => chain_link(C_CHAIN_NB_TAP)
     ,mute_i          => ctrl.mute
     ,stall_i         => ctrl.stall
+    ,extra_i         => ctrl.extra
     ,cmd_cnt_o       => obs.cmd_cnt
     );
 
   -----------------------------------------------------------------------------
   -- Answers : AXI-Stream, or UART frames in the UART mode
   -----------------------------------------------------------------------------
-  rbb_axis_monitor(clk, m_tdata, m_tvalid, m_tready, axis_answers, C_SCOPE);
+  axis_tvalid <= '0' when ctrl.uart else m_tvalid;
+  rbb_axis_monitor(clk, m_tdata, axis_tvalid, m_tready, axis_answers, C_SCOPE);
 
   uart_stop <= '0' when ctrl.uart else '1';
   rbb_uart_monitor(uart_ans, uart_stop, uart_answers, C_SCOPE, C_RBB_UART);
@@ -264,9 +270,15 @@ begin  -- architecture sim
       log(ID_LOG_HDR, "TEST " & integer'image(i) & "/" & integer'image(list_length(TESTS_LIST)) & " : " & list_item(TESTS_LIST, i), C_SCOPE);
       run_test(list_item(TESTS_LIST, i), clk, rbb_if, answers, ctrl, obs);
       wait for 4*C_CLK_PERIOD;
+      -- Every 'R' answered, no answer without 'R', on each transport
+      rbb_check_answers("End of " & list_item(TESTS_LIST, i) & ", AXI-Stream", axis_answers, C_SCOPE, shared_msg_id_panel, C_RBB_AXIS);
+      rbb_check_answers("End of " & list_item(TESTS_LIST, i) & ", UART"      , uart_answers, C_SCOPE, shared_msg_id_panel, C_RBB_UART);
     end loop;
 
     report_alert_counters(FINAL);
+    -- report_alert_counters only prints : an expected alert of severity
+    -- ERROR or worse that did not come (or one more) must fail the run
+    check_value(shared_uvvm_status.mismatch_on_expected_simulation_errors_or_worse, 0, TB_FAILURE, "Serious alerts as expected (alert counters above)", C_SCOPE);
     std.env.stop;
     wait;
   end process p_main;

@@ -21,6 +21,7 @@
 -- Revisions  :
 -- Date        Version  Author   Description
 -- 2026-11-22  1.0      mrosiere Created
+-- 2026-12-04  1.1      mrosiere Expected ERROR of the slave model counted
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -55,6 +56,7 @@ package body tb_apb_timeout_pkg is
     ) is
     variable v_config    : t_apb_bfm_config := C_APB_BFM_CONFIG_DEFAULT;
     variable v_warnings  : natural;
+    variable v_errors    : natural;
   begin
     v_config.max_wait_cycles_severity := WARNING;
 
@@ -62,10 +64,13 @@ package body tb_apb_timeout_pkg is
     increment_expected_alerts(WARNING, 1, "Timeout", C_TB_SCOPE);
     increment_expected_alerts_and_stop_limit(ERROR, 1, "Transfer abandoned, flagged by the slave model", C_TB_SCOPE);
     v_warnings  := get_alert_counter(WARNING);
+    v_errors    := get_alert_counter(ERROR);
     wait_states <= v_config.max_wait_cycles+1;
     tb_write(16#50#, x"0F0F0F0F", "Timeout expected", clk, apb_if, v_config);
     check_value(get_alert_counter(WARNING), v_warnings+1, ERROR, "One timeout alert of apb_write", C_TB_SCOPE);
     wait until rising_edge(clk);                            -- The slave model sees psel low
+    wait until falling_edge(clk);                           -- and raised its alert
+    check_value(get_alert_counter(ERROR), v_errors+1, TB_ERROR, "One alert of the slave model : psel dropped before pready", C_TB_SCOPE);
     wait_states <= 0;
     tb_check(16#50#, mem_reset_value(16#50#), "Abandoned write ignored", clk, apb_if);
 

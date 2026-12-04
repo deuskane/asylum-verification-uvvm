@@ -65,7 +65,7 @@ package body tb_rbb_uart_pkg is
     constant C_DATA      : std_logic_vector(C_CHAIN_DR_WIDTH(C_TAP)-1 downto 0) := std_logic_vector(to_unsigned(16#5A3C_96E1#, C_CHAIN_DR_WIDTH(C_TAP)));
     variable v_tdo       : std_logic;
   begin
-    ctrl <= (uart => true, mute => '0', stall => '0');
+    ctrl <= (uart => true, mute => '0', stall => '0', extra => '0');
     wait for 2*C_UART_BIT;
 
     tb_reset("Reset through the UART", clk, rbb_if, obs, C_RBB_UART, C_WHOLE);

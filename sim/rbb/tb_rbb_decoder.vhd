@@ -29,6 +29,7 @@
 -- Revisions  :
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created
+-- 2026-12-04  1.1      mrosiere extra_i : answer to 'B' (answer without 'R')
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -61,6 +62,7 @@ entity tb_rbb_decoder is
     -- Negative tests
    ;mute_i          : in  std_logic
    ;stall_i         : in  std_logic
+   ;extra_i         : in  std_logic                        -- Answer to 'B' too
     -- Commands taken
    ;cmd_cnt_o       : out natural
   );
@@ -117,6 +119,11 @@ begin  -- architecture sim
             resets <= std_logic_vector(to_unsigned(character'pos(v_cmd) - character'pos('r'), 2));
           when 'B'        =>
             blink_o <= '1';
+            if extra_i = '1'
+            then
+              m_axis_tdata_o <= x"31";
+              answer_valid   <= '1';
+            end if;
           when 'b'        =>
             blink_o <= '0';
           when 'Q'        =>
