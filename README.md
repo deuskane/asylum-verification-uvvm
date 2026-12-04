@@ -2,12 +2,12 @@
   README MODEL (adapted for a verification library: no RTL)
   ----------------------------------------------------------
   Regenerate from the sources, never from the previous README text alone:
-    src_bfm/*.vhd (records, procedures), uvvm.core (VLNV, targets, depends),
+    bfm/*.vhd (records, procedures), uvvm.core (VLNV, targets, depends),
     mk/targets.txt, sim/.
   Sections, in this order:
     badges / title + one-line pitch / Overview / BFMs / one section per BFM
     (procedures, configuration, usage, timing) / OpenOCD co-simulation kit
-    (openocd.core, src_openocd/) / Design Verification /
+    (openocd.core, openocd/) / Design Verification /
     Repository Layout / License
   Rules:
     - English, short and factual: every statement backed by the sources.
@@ -48,7 +48,7 @@ The library has the form of UVVM Light:
 
 - one FuseSoC core, `asylum:verification:uvvm`, which depends on `bitvis:verification:uvvm` (`uvvm_util`),
 - one VHDL library, `asylum_uvvm`,
-- one package per BFM in `src_bfm/<name>_bfm_pkg.vhd`, BFMs only (no VVC).
+- one package per BFM in `bfm/<name>_bfm_pkg.vhd`, BFMs only (no VVC).
 
 Each BFM follows the conventions of the UVVM BFMs: an interface record (`t_<name>_if`) with an `init_<name>_if_signals` function (outputs inactive, inputs at `'Z'`), a configuration record (`t_<name>_bfm_config`) with a default constant, procedures with `msg`, `scope`, `msg_id_panel` and `config` parameters, logs and alerts of `uvvm_util`.
 
@@ -313,7 +313,7 @@ Through a UART (the DUT behind a UART receiver and transmitter): `config.uart` =
 
 ## OpenOCD co-simulation kit
 
-`asylum:verification:openocd` (`openocd.core`, files in `src_openocd/`) connects a real OpenOCD (remote_bitbang adapter, TCP) to a GHDL testbench, so that the JTAG logic of an IP is checked with the debugger that drives it on the board. It has no dependency; the IPs depend on it in the fileset of their co-simulation target. It is tested here by `sim_openocd_pin` and `sim_openocd_byte` ([Design Verification](#design-verification)).
+`asylum:verification:openocd` (`openocd.core`, files in `openocd/`) connects a real OpenOCD (remote_bitbang adapter, TCP) to a GHDL testbench, so that the JTAG logic of an IP is checked with the debugger that drives it on the board. It has no dependency; the IPs depend on it in the fileset of their co-simulation target. It is tested here by `sim_openocd_pin` and `sim_openocd_byte` ([Design Verification](#design-verification)).
 
 | File | Library / copied to | Role |
 |------|---------------------|------|
@@ -457,11 +457,11 @@ fusesoc --cores-root . run --build-root build --no-export --run \
 ```
 uvvm.core               FuseSoC core asylum:verification:uvvm
 openocd.core            FuseSoC core asylum:verification:openocd (co-simulation kit)
-src_bfm/                BFM packages (library asylum_uvvm)
+bfm/                    BFM packages (library asylum_uvvm)
   apb_bfm_pkg.vhd       APB3 master
   jtag_bfm_pkg.vhd      IEEE 1149.1 JTAG master
   rbb_bfm_pkg.vhd       OpenOCD remote_bitbang master
-src_openocd/            co-simulation kit: rbb_server.c, rbb_pkg.vhd, rbb_axis.vhd,
+openocd/                co-simulation kit: rbb_server.c, rbb_pkg.vhd, rbb_axis.vhd,
                         rbb_jtag.vhd (library asylum_uvvm), cosim.sh, check.tcl
 sim/apb/                tb_apb: APB slave model, helpers, one package per scenario
 sim/jtag/               tb_jtag: TAP model, helpers, one package per scenario
