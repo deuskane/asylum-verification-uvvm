@@ -32,6 +32,7 @@
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created
 -- 2026-11-24  1.1      mrosiere TRST* checked on the TAP
+-- 2026-12-04  1.2      mrosiere extra_i of tb_rbb_decoder
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -149,6 +150,7 @@ begin  -- architecture sim
       ,tdo_i           => tdo
       ,mute_i          => '0'
       ,stall_i         => '0'
+      ,extra_i         => '0'
       ,cmd_cnt_o       => open
       );
 

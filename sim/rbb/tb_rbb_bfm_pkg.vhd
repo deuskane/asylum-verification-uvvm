@@ -23,6 +23,7 @@
 -- Revisions  :
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created
+-- 2026-12-04  1.1      mrosiere tb_ctrl_t.extra
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -59,11 +60,13 @@ package tb_rbb_bfm_pkg is
     uart            : boolean;                                      -- Commands and answers as UART frames
     mute            : std_logic;                                    -- The decoder does not answer 'R'
     stall           : std_logic;                                    -- The decoder holds s_axis_tready low
+    extra           : std_logic;                                    -- The decoder also answers 'B' (answer without 'R')
   end record tb_ctrl_t;
 
   constant C_TB_CTRL_IDLE : tb_ctrl_t := (uart  => false,
                                           mute  => '0',
-                                          stall => '0');
+                                          stall => '0',
+                                          extra => '0');
 
   -- Outputs of the decoder, of the TAPs and of the monitors
   type tb_obs_t is record

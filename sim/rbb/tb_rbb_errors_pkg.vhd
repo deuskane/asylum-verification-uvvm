@@ -15,7 +15,9 @@
 --  answered by the decoder (mute) : alert of rbb_read (TDO 'X') and of
 --  rbb_scan_dr (data 'X'), then the answers again ; a command not taken
 --  (s_axis_tready held low) : alert of rbb_command ; head_ir one bit too
---  large : alert of the Capture-IR check of rbb_write_ir. The expected
+--  large : alert of the Capture-IR check of rbb_write_ir ; an answer
+--  without 'R' (the decoder answers 'B') : alert of the next scan, then
+--  the scan as usual. The expected
 --  alerts of severity ERROR are counted with TB_ERROR checks.
 -------------------------------------------------------------------------------
 -- Copyright (c) 2026
@@ -23,6 +25,7 @@
 -- Revisions  :
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created
+-- 2026-12-04  1.1      mrosiere Answer without 'R'
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -80,7 +83,7 @@ package body tb_rbb_errors_pkg is
     tb_check_dr(C_ZERO, C_IDCODES(C_IDCODES'high downto 12) & "------------", "Don't care on the 12 LSB", clk, rbb_if, answers, obs, C_RBB_AXIS, C_WHOLE);
 
     -- 'R' not answered
-    ctrl <= (uart => false, mute => '1', stall => '0');
+    ctrl <= (uart => false, mute => '1', stall => '0', extra => '0');
     increment_expected_alerts_and_stop_limit(ERROR, 1, "rbb_read without answer", C_RBB_SCOPE);
     v_alerts := get_alert_counter(ERROR);
     rbb_read(v_tdo, "No answer expected", clk, rbb_if, answers, C_RBB_SCOPE, shared_msg_id_panel, C_RBB_AXIS);
@@ -97,7 +100,7 @@ package body tb_rbb_errors_pkg is
     tb_check_dr(C_ZERO, C_IDCODES, "Answers again", clk, rbb_if, answers, obs, C_RBB_AXIS, C_WHOLE);
 
     -- Command not taken
-    ctrl <= (uart => false, mute => '0', stall => '1');
+    ctrl <= (uart => false, mute => '0', stall => '1', extra => '0');
     increment_expected_alerts_and_stop_limit(ERROR, 1, "rbb_command not taken", C_RBB_SCOPE);
     v_alerts := get_alert_counter(ERROR);
     v_cmd    := obs.cmd_cnt;
@@ -106,6 +109,18 @@ package body tb_rbb_errors_pkg is
     ctrl <= C_TB_CTRL_IDLE;
     wait until falling_edge(clk);
     check_value(obs.cmd_cnt, v_cmd, ERROR, "Command not taken while tready is low, not offered after the alert", C_RBB_SCOPE);
+
+    -- Answer without 'R' (the decoder answers 'B') : alert of the next
+    -- scan, which then reads the chain as usual
+    ctrl <= (uart => false, mute => '0', stall => '0', extra => '1');
+    rbb_command(rbb_blink_cmd('1'), "Answer without 'R' expected", clk, rbb_if, C_RBB_SCOPE, shared_msg_id_panel, C_RBB_AXIS);
+    ctrl <= C_TB_CTRL_IDLE;
+    wait until rising_edge(clk);
+    wait until rising_edge(clk);                            -- The answer reached the monitor
+    increment_expected_alerts_and_stop_limit(ERROR, 1, "Answer without 'R'", C_RBB_SCOPE);
+    v_alerts := get_alert_counter(ERROR);
+    tb_check_dr(C_ZERO, C_IDCODES, "After an answer without 'R'", clk, rbb_if, answers, obs, C_RBB_AXIS, C_WHOLE);
+    check_value(get_alert_counter(ERROR), v_alerts+1, TB_ERROR, "One alert of the scan after an answer without 'R'", C_RBB_SCOPE);
 
     -- Capture-IR of the target not found : head_ir one bit too large
     v_config         := chain_config(C_JTAG_BASE, 1);
