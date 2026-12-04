@@ -15,11 +15,14 @@
 //              PIN mode, the DUT is a TAP (JTAG pins) :
 //                int  rbb_tick (int tdo)  decodes the commands of OpenOCD up
 //                                         to the next pin change, answers 'R'
-//                                         with tdo (0 / 1) ; returns the pins :
+//                                         with tdo (0 / 1, -1 : unknown, sent
+//                                         as 1) ; returns the pins :
 //                                         bit 0 TCK, 1 TMS, 2 TDI, 3 quit
 //                                         (OpenOCD sent 'Q' or closed the
 //                                         connection), 4 TRST, 5 SRST
-//                                         (1 : asserted) ; 'B' / 'b' ignored
+//                                         (1 : asserted), 6 TDO_X ('R'
+//                                         answered with an unknown tdo) ;
+//                                         'B' / 'b' ignored
 //              No call waits for a command : the simulation keeps running.
 //              The first call waits for OpenOCD on 127.0.0.1:RBB_PORT
 //              (environment, default 9824), -2 / quit after 120 s without it.
@@ -38,6 +41,7 @@
 // 2026-11-24  1.1      mrosiere Socket error = connection closed (no wait
 //                               for the testbench timeout), listening
 //                               socket closed when bind / listen fails
+// 2026-12-04  1.2      mrosiere rbb_tick : unknown tdo (-1), PIN_TDO_X
 //-----------------------------------------------------------------------------
 
 #include <errno.h>
@@ -66,6 +70,7 @@
 #define PIN_QUIT    8
 #define PIN_TRST    16
 #define PIN_SRST    32
+#define PIN_TDO_X   64
 
 //--------------------------------------
 // State
@@ -176,30 +181,36 @@ void rbb_send (int c)
 //--------------------------------------
 int rbb_tick (int tdo)
 {
+  int tdo_x = 0;                                               // 'R' answered with an unknown tdo
+
   for (;;)
     {
       int c = rbb_recv();
 
       if (c == RBB_NONE)
-        return pins;
+        return pins | tdo_x;
       if (c == RBB_CLOSED || c == 'Q')
-        return pins | PIN_QUIT;
+        return pins | tdo_x | PIN_QUIT;
 
       if (c >= '0' && c <= '7')                                // TCK, TMS, TDI = bits 2, 1, 0
         {
           c   -= '0';
           pins = (pins & (PIN_TRST | PIN_SRST)) |
                  ((c & 4) ? PIN_TCK : 0) | ((c & 2) ? PIN_TMS : 0) | ((c & 1) ? PIN_TDI : 0);
-          return pins;
+          return pins | tdo_x;
         }
       if (c >= 'r' && c <= 'u')                                // TRST, SRST = bits 1, 0
         {
           c   -= 'r';
           pins = (pins & (PIN_TCK | PIN_TMS | PIN_TDI)) |
                  ((c & 2) ? PIN_TRST : 0) | ((c & 1) ? PIN_SRST : 0);
-          return pins;
+          return pins | tdo_x;
         }
       if (c == 'R')
-        rbb_send(tdo ? '1' : '0');
+        {
+          if (tdo < 0)
+            tdo_x = PIN_TDO_X;
+          rbb_send(tdo == 0 ? '0' : '1');
+        }
     }
 }

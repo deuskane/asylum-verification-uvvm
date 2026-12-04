@@ -24,6 +24,7 @@
 -- 2026-11-24  1.0      mrosiere Created from the rbb_pkg of
 --                               asylum-debug-jtag and of
 --                               asylum-processor-WardRV
+-- 2026-12-04  1.1      mrosiere rbb_tick : unknown tdo (-1), RBB_TDO_X
 -------------------------------------------------------------------------------
 
 package rbb_pkg is
@@ -53,9 +54,11 @@ package rbb_pkg is
   constant RBB_QUIT   : natural := 3;                             -- OpenOCD quit
   constant RBB_TRST   : natural := 4;
   constant RBB_SRST   : natural := 5;
+  constant RBB_TDO_X  : natural := 6;                             -- 'R' answered with an unknown tdo (-1)
 
   -- Commands of OpenOCD up to the next pin change ('R' answered with tdo :
-  -- 0 / 1), returns the pins (the first call waits for OpenOCD)
+  -- 0 / 1, -1 : unknown, sent as 1), returns the pins (the first call waits
+  -- for OpenOCD)
   impure function rbb_tick(tdo : integer) return integer;
   attribute foreign of rbb_tick : function is "VHPIDIRECT ./librbb.so rbb_tick";
 
