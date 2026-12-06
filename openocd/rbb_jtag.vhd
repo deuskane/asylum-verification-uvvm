@@ -24,6 +24,9 @@
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created from tb_WardRV_openocd
 --                               (asylum-processor-WardRV)
+-- 2026-12-04  1.1      mrosiere TDO unknown ('U', 'X', 'W', '-') read by
+--                               OpenOCD : report of severity TDO_X_SEVERITY
+--                               (was sent as 1 silently)
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -34,7 +37,8 @@ use     work.rbb_pkg.all;
 
 entity rbb_jtag is
   generic (
-    CLK_DIV         : positive := 1                        -- Cycles of clk_i between two calls of rbb_tick
+    CLK_DIV         : positive       := 1                  -- Cycles of clk_i between two calls of rbb_tick
+   ;TDO_X_SEVERITY  : severity_level := failure            -- Report when OpenOCD reads an unknown TDO
   );
   port (
     clk_i           : in  std_logic
@@ -55,7 +59,7 @@ architecture sim of rbb_jtag is
 begin  -- architecture sim
 
   p_rbb : process
-    variable v_pins : std_logic_vector(RBB_SRST downto 0);
+    variable v_pins : std_logic_vector(RBB_TDO_X downto 0);
     variable v_tdo  : integer;
   begin
     tck_o    <= '0';
@@ -69,8 +73,19 @@ begin  -- architecture sim
       for i in 1 to CLK_DIV loop
         wait until rising_edge(clk_i);
       end loop;
-      v_tdo    := 0 when to_X01(tdo_i) = '0' else 1;
+      -- 'Z' / 'H' : the pull-up of TDO ; 'U', 'X', 'W', '-' : unknown, a bug
+      -- of the DUT
+      case tdo_i is
+        when '0' | 'L'       => v_tdo :=  0;
+        when '1' | 'H' | 'Z' => v_tdo :=  1;
+        when others          => v_tdo := -1;
+      end case;
       v_pins   := std_logic_vector(to_unsigned(rbb_tick(v_tdo), v_pins'length));
+      if v_pins(RBB_TDO_X) = '1'
+      then
+        report "rbb_jtag : TDO = '" & std_logic'image(tdo_i)(2) & "' read by OpenOCD at " & to_string(now, ns) &
+               " (sent as 1)" severity TDO_X_SEVERITY;
+      end if;
       tck_o    <= v_pins(RBB_TCK);
       tms_o    <= v_pins(RBB_TMS);
       tdi_o    <= v_pins(RBB_TDI);

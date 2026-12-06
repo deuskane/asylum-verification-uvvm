@@ -28,9 +28,13 @@ CAPI=2:
 # 2026-11-24  1.0.0    mrosiere Created from the co-simulations of
 #                               asylum-debug-jtag and of
 #                               asylum-processor-WardRV
+# 2026-12-04  1.1.0    mrosiere TDO unknown ('U', 'X', 'W', '-') : report
+#                               of severity TDO_X_SEVERITY (failure) in
+#                               rbb_jtag and rbb_axis ; directory
+#                               openocd/ (was src_openocd/)
 #-----------------------------------------------------------------------------
 
-name        : asylum:verification:openocd:1.0.0
+name        : asylum:verification:openocd:1.1.0
 description : OpenOCD co-simulation kit (remote_bitbang server, GHDL binding, hooks)
 
 #=========================================
@@ -38,12 +42,12 @@ filesets:
 #=========================================
 
   #---------------------------------------
-  src_openocd:
+  openocd:
   #---------------------------------------
     files        :
-      - src_openocd/rbb_pkg.vhd
-      - src_openocd/rbb_axis.vhd
-      - src_openocd/rbb_jtag.vhd
+      - openocd/rbb_pkg.vhd
+      - openocd/rbb_axis.vhd
+      - openocd/rbb_jtag.vhd
     file_type    : vhdlSource-2008
     logical_name : asylum_uvvm
 
@@ -53,9 +57,9 @@ filesets:
   files_cosim:
   #---------------------------------------
     files        :
-      - src_openocd/rbb_server.c : {copyto : rbb/rbb_server.c}
-      - src_openocd/cosim.sh     : {copyto : rbb/cosim.sh}
-      - src_openocd/check.tcl    : {copyto : rbb/check.tcl}
+      - openocd/rbb_server.c : {copyto : rbb/rbb_server.c}
+      - openocd/cosim.sh     : {copyto : rbb/cosim.sh}
+      - openocd/check.tcl    : {copyto : rbb/check.tcl}
     file_type    : user
 
 #=========================================
@@ -67,6 +71,6 @@ targets:
   #---------------------------------------
     description     : Library only (no toplevel), used as a dependency by the co-simulation targets
     filesets        :
-      - src_openocd
+      - openocd
       - files_cosim
     default_tool    : ghdl

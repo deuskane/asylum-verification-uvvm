@@ -26,6 +26,9 @@
 --                               (asylum-debug-jtag)
 -- 2026-11-24  1.1      mrosiere Unknown answer bits sent as 1 with a
 --                               warning (were sent as 0 : OpenOCD quit)
+-- 2026-12-04  1.2      mrosiere 'Z' / 'H' / 'L' legal ; 'U', 'X', 'W', '-' :
+--                               report of severity TDO_X_SEVERITY (was a
+--                               warning)
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -35,6 +38,9 @@ use     ieee.numeric_std.all;
 use     work.rbb_pkg.all;
 
 entity rbb_axis is
+  generic (
+    TDO_X_SEVERITY  : severity_level := failure            -- Report of an answer with unknown bits
+  );
   port (
     clk_i           : in  std_logic
    ;arst_b_i        : in  std_logic                        -- No call before its release
@@ -63,6 +69,7 @@ begin  -- architecture sim
   p_rbb : process
     variable v_byte : integer;
     variable v_ans  : std_logic_vector(8-1 downto 0);
+    variable v_x    : boolean;
   begin
     m_axis_tdata_o <= x"00";
     quit_o         <= '0';
@@ -71,14 +78,20 @@ begin  -- architecture sim
       wait until rising_edge(clk_i);
       if s_axis_tvalid_i = '1'
       then
-        -- '0' / 'L' : 0, anything else : 1 (the pull-up of TDO)
+        -- '0' / 'L' : 0 ; '1' / 'H' / 'Z' : 1 (the pull-up of TDO) ; 'U',
+        -- 'X', 'W', '-' : unknown, a bug of the DUT, sent as 1
+        v_x := false;
         for i in v_ans'range loop
-          v_ans(i) := '0' when to_X01(s_axis_tdata_i(i)) = '0' else '1';
+          case s_axis_tdata_i(i) is
+            when '0' | 'L'       => v_ans(i) := '0';
+            when '1' | 'H' | 'Z' => v_ans(i) := '1';
+            when others          => v_ans(i) := '1'; v_x := true;
+          end case;
         end loop;
-        if is_x(s_axis_tdata_i)
+        if v_x
         then
           report "rbb_axis : answer " & to_string(s_axis_tdata_i) & " at " & to_string(now, ns) &
-                 " has unknown bits, sent as 1 (pull-up of TDO)" severity warning;
+                 " has unknown bits (sent as 1)" severity TDO_X_SEVERITY;
         end if;
         rbb_send(to_integer(unsigned(v_ans)));
       end if;

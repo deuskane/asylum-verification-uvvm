@@ -32,6 +32,10 @@
 --  on rbb_if.tx (UVVM UART BFM). The answers to 'R' are collected by a
 --  concurrent monitor (rbb_axis_monitor or rbb_uart_monitor) in a
 --  t_rbb_answers signal that the procedures read.
+--  The 'R' sent are counted per transport (AXI-Stream, UART) : an answer
+--  of the DUT without 'R' is an error, seen by the next rbb_read or scan,
+--  or by rbb_check_answers (end of test). One interface per transport in a
+--  simulation.
 -------------------------------------------------------------------------------
 -- Copyright (c) 2026
 -------------------------------------------------------------------------------
@@ -41,6 +45,9 @@
 --                               (asylum-debug-jtag) and
 --                               tb_PicoSoC_bitbang_pkg (asylum-soc-picosoc)
 -- 2026-11-24  1.1      mrosiere rbb_read : no log of a missing answer
+-- 2026-12-04  1.2      mrosiere 'R' counted per transport : answers
+--                               without 'R' are errors (were absorbed),
+--                               rbb_check_answers
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -206,6 +213,16 @@ package rbb_bfm_pkg is
     constant jtag_config   : in    t_jtag_bfm_config := C_JTAG_BFM_CONFIG_DEFAULT
     );
 
+  -- Every 'R' sent through config's transport answered, no answer without
+  -- 'R' : at the end of a test (an alert, then counts aligned)
+  procedure rbb_check_answers(
+    constant msg           : in    string;
+    signal   answers       : in    t_rbb_answers;
+    constant scope         : in    string            := C_RBB_BFM_SCOPE;
+    constant msg_id_panel  : in    t_msg_id_panel    := shared_msg_id_panel;
+    constant config        : in    t_rbb_bfm_config  := C_RBB_BFM_CONFIG_DEFAULT
+    );
+
   -- Concurrent procedure (never returns) : one answer per rising edge of clk
   -- with tvalid and tready ; an answer other than '0' / '1' is an error
   procedure rbb_axis_monitor(
@@ -231,6 +248,38 @@ package rbb_bfm_pkg is
 end package rbb_bfm_pkg;
 
 package body rbb_bfm_pkg is
+
+  -----------------------------------------------------------------------------
+  -- 'R' sent since the start of the simulation, per transport (index :
+  -- config.uart), compared to answers.cnt
+  -----------------------------------------------------------------------------
+  type t_rbb_sent is protected
+    procedure add(constant uart : in boolean);
+    procedure set(constant uart : in boolean; constant cnt : in natural);
+    impure function get(constant uart : boolean) return natural;
+  end protected t_rbb_sent;
+
+  type t_rbb_sent is protected body
+    type     t_cnt is array (boolean) of natural;
+    variable v_cnt : t_cnt := (others => 0);
+
+    procedure add(constant uart : in boolean) is
+    begin
+      v_cnt(uart) := v_cnt(uart) + 1;
+    end procedure add;
+
+    procedure set(constant uart : in boolean; constant cnt : in natural) is
+    begin
+      v_cnt(uart) := cnt;
+    end procedure set;
+
+    impure function get(constant uart : boolean) return natural is
+    begin
+      return v_cnt(uart);
+    end function get;
+  end protected body t_rbb_sent;
+
+  shared variable shared_rbb_sent : t_rbb_sent;
 
   function rbb_config_default return t_rbb_bfm_config is
     variable v_config : t_rbb_bfm_config;
@@ -324,6 +373,10 @@ package body rbb_bfm_pkg is
           return;
         end if;
       end if;
+      if cmd(i) = 'R'
+      then
+        shared_rbb_sent.add(config.uart);
+      end if;
     end loop;
     if ext_proc_call = ""
     then
@@ -332,12 +385,11 @@ package body rbb_bfm_pkg is
   end procedure rbb_command;
 
   -----------------------------------------------------------------------------
-  -- Wait until num answers were received since first ; false and an alert
-  -- after config.timeout
+  -- Compare answers.cnt to the 'R' sent : an alert when they differ, then
+  -- the count of the 'R' sent is aligned on answers.cnt (one alert per
+  -- error)
   -----------------------------------------------------------------------------
-  procedure wait_answers(
-    constant first         : in    natural;
-    constant num           : in    natural;
+  procedure check_answers(
     constant proc_call     : in    string;
     constant msg           : in    string;
     signal   answers       : in    t_rbb_answers;
@@ -345,16 +397,56 @@ package body rbb_bfm_pkg is
     constant config        : in    t_rbb_bfm_config;
     variable ok            : out   boolean
     ) is
+    constant C_SENT : natural := shared_rbb_sent.get(config.uart);
   begin
-    if answers.cnt < first + num
+    ok := answers.cnt = C_SENT;
+    if answers.cnt < C_SENT
     then
-      wait until answers.cnt >= first + num for config.timeout;
-    end if;
-    ok := answers.cnt = first + num;
-    if answers.cnt /= first + num
+      alert(error, proc_call & " " & integer'image(C_SENT - answers.cnt) & " answers to 'R' missing. " & add_msg_delimiter(msg), scope);
+    elsif answers.cnt > C_SENT
     then
-      alert(error, proc_call & " " & integer'image(answers.cnt - first) & " answers to 'R' instead of " & integer'image(num) & ". " & add_msg_delimiter(msg), scope);
+      alert(error, proc_call & " " & integer'image(answers.cnt - C_SENT) & " answers without 'R'. " & add_msg_delimiter(msg), scope);
     end if;
+    shared_rbb_sent.set(config.uart, answers.cnt);
+  end procedure check_answers;
+
+  -----------------------------------------------------------------------------
+  -- No answer without 'R' before a read or a scan
+  -----------------------------------------------------------------------------
+  procedure check_no_extra_answer(
+    constant proc_call     : in    string;
+    constant msg           : in    string;
+    signal   answers       : in    t_rbb_answers;
+    constant scope         : in    string;
+    constant config        : in    t_rbb_bfm_config
+    ) is
+    variable v_ok : boolean;
+  begin
+    if answers.cnt > shared_rbb_sent.get(config.uart)
+    then
+      check_answers(proc_call, msg, answers, scope, config, v_ok);
+    end if;
+  end procedure check_no_extra_answer;
+
+  -----------------------------------------------------------------------------
+  -- Wait until every 'R' sent is answered ; false and an alert after
+  -- config.timeout, or with answers without 'R'
+  -----------------------------------------------------------------------------
+  procedure wait_answers(
+    constant proc_call     : in    string;
+    constant msg           : in    string;
+    signal   answers       : in    t_rbb_answers;
+    constant scope         : in    string;
+    constant config        : in    t_rbb_bfm_config;
+    variable ok            : out   boolean
+    ) is
+    constant C_SENT : natural := shared_rbb_sent.get(config.uart);
+  begin
+    if answers.cnt < C_SENT
+    then
+      wait until answers.cnt >= C_SENT for config.timeout;
+    end if;
+    check_answers(proc_call, msg, answers, scope, config, ok);
   end procedure wait_answers;
 
   -----------------------------------------------------------------------------
@@ -371,11 +463,11 @@ package body rbb_bfm_pkg is
     constant config        : in    t_rbb_bfm_config  := C_RBB_BFM_CONFIG_DEFAULT
     ) is
     constant proc_call : string  := "rbb_read()";
-    constant C_FIRST   : natural := answers.cnt;
     variable v_ok      : boolean;
   begin
+    check_no_extra_answer(proc_call, msg, answers, scope, config);
     rbb_command("R", msg, clk, rbb_if, scope, msg_id_panel, config, proc_call);
-    wait_answers(C_FIRST, 1, proc_call, msg, answers, scope, config, v_ok);
+    wait_answers(proc_call, msg, answers, scope, config, v_ok);
     if v_ok
     then
       tdo := answers.tdo(0);
@@ -479,7 +571,6 @@ package body rbb_bfm_pkg is
     variable v_tms         : std_logic;
     variable v_tdi         : std_logic;
     variable v_ok          : boolean;
-    constant C_FIRST       : natural := answers.cnt;
     constant C_IDLE        : std_logic_vector(1 to jtag_config.idle_cycles) := (others => '0');
   begin
     if ir
@@ -498,6 +589,7 @@ package body rbb_bfm_pkg is
       alert(TB_ERROR, proc_call & " scan of " & integer'image(v_nb) & " bits, longer than C_RBB_DEPTH. " & add_msg_delimiter(msg), scope);
       return;
     end if;
+    check_no_extra_answer(proc_call, msg, answers, scope, config);
 
     -- Run-Test/Idle -> Select-DR-Scan (-> Select-IR-Scan) -> Capture -> Shift
     if ir
@@ -524,8 +616,8 @@ package body rbb_bfm_pkg is
     -- Exit1 -> Update -> Run-Test/Idle, then the idle cycles
     rbb_tms("10" & C_IDLE, msg, clk, rbb_if, scope, msg_id_panel, config, proc_call);
 
-    -- Answers : bit i of the scan is the answer C_FIRST+i
-    wait_answers(C_FIRST, v_nb, proc_call, msg, answers, scope, config, v_ok);
+    -- Answers : bit i of the scan is the answer v_nb-1-i before the last one
+    wait_answers(proc_call, msg, answers, scope, config, v_ok);
     if v_ok
     then
       for i in v_data_out'range loop
@@ -627,6 +719,26 @@ package body rbb_bfm_pkg is
       alert(alert_level, proc_call & "=> Failed. Was " & to_string(v_data_out, HEX, AS_IS, INCL_RADIX) & ". Expected " & to_string(v_data_exp, HEX, AS_IS, INCL_RADIX) & "." & LF & add_msg_delimiter(msg), scope);
     end if;
   end procedure rbb_check_dr;
+
+  -----------------------------------------------------------------------------
+  -- rbb_check_answers
+  -----------------------------------------------------------------------------
+  procedure rbb_check_answers(
+    constant msg           : in    string;
+    signal   answers       : in    t_rbb_answers;
+    constant scope         : in    string            := C_RBB_BFM_SCOPE;
+    constant msg_id_panel  : in    t_msg_id_panel    := shared_msg_id_panel;
+    constant config        : in    t_rbb_bfm_config  := C_RBB_BFM_CONFIG_DEFAULT
+    ) is
+    constant proc_call : string := "rbb_check_answers()";
+    variable v_ok      : boolean;
+  begin
+    check_answers(proc_call, msg, answers, scope, config, v_ok);
+    if v_ok
+    then
+      log(config.id_for_bfm, proc_call & "=> OK, " & integer'image(answers.cnt) & " answers. " & add_msg_delimiter(msg), scope, msg_id_panel);
+    end if;
+  end procedure rbb_check_answers;
 
   -----------------------------------------------------------------------------
   -- One answer : '0' or '1', shifted in the LSB

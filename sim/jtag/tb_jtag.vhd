@@ -31,6 +31,7 @@
 -- 2026-11-22  1.1      mrosiere jtag_ir_capture_monitor, count of the TCK
 --                               edges, wrong Capture-IR value of the TAP
 -- 2026-11-23  1.2      mrosiere MODEL "chain" : chain of 3 TAPs
+-- 2026-12-04  1.3      mrosiere Verdict : serious alerts as expected
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -259,6 +260,9 @@ begin  -- architecture sim
     end loop;
 
     report_alert_counters(FINAL);
+    -- report_alert_counters only prints : an expected alert of severity
+    -- ERROR or worse that did not come (or one more) must fail the run
+    check_value(shared_uvvm_status.mismatch_on_expected_simulation_errors_or_worse, 0, TB_FAILURE, "Serious alerts as expected (alert counters above)", C_SCOPE);
     std.env.stop;
     wait;
   end process p_main;

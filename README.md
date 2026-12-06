@@ -2,12 +2,12 @@
   README MODEL (adapted for a verification library: no RTL)
   ----------------------------------------------------------
   Regenerate from the sources, never from the previous README text alone:
-    src_bfm/*.vhd (records, procedures), uvvm.core (VLNV, targets, depends),
+    bfm/*.vhd (records, procedures), uvvm.core (VLNV, targets, depends),
     mk/targets.txt, sim/.
   Sections, in this order:
     badges / title + one-line pitch / Overview / BFMs / one section per BFM
     (procedures, configuration, usage, timing) / OpenOCD co-simulation kit
-    (openocd.core, src_openocd/) / Design Verification /
+    (openocd.core, openocd/) / Design Verification /
     Repository Layout / License
   Rules:
     - English, short and factual: every statement backed by the sources.
@@ -48,7 +48,7 @@ The library has the form of UVVM Light:
 
 - one FuseSoC core, `asylum:verification:uvvm`, which depends on `bitvis:verification:uvvm` (`uvvm_util`),
 - one VHDL library, `asylum_uvvm`,
-- one package per BFM in `src_bfm/<name>_bfm_pkg.vhd`, BFMs only (no VVC).
+- one package per BFM in `bfm/<name>_bfm_pkg.vhd`, BFMs only (no VVC).
 
 Each BFM follows the conventions of the UVVM BFMs: an interface record (`t_<name>_if`) with an `init_<name>_if_signals` function (outputs inactive, inputs at `'Z'`), a configuration record (`t_<name>_bfm_config`) with a default constant, procedures with `msg`, `scope`, `msg_id_panel` and `config` parameters, logs and alerts of `uvvm_util`.
 
@@ -257,6 +257,8 @@ The answers to `'R'` are collected by a concurrent monitor in a `t_rbb_answers` 
 
 An answer other than `'0'` / `'1'` is an error.
 
+The BFM counts the `'R'` it sends, per transport (AXI-Stream, UART), since the start of the simulation, and compares that count with `answers.cnt`: `rbb_read` and the scans first check that no answer came without `'R'`, then wait until every `'R'` is answered. A difference raises one alert, then the count of the `'R'` is aligned with `answers.cnt`. At the end of a test, `rbb_check_answers` also catches an answer without `'R'` that no read followed. So a testbench has at most one remote_bitbang interface per transport.
+
 | Field of `t_rbb_bfm_config` | Default | Description |
 |-----------------------------|---------|-------------|
 | `uart`        | false | false: the commands on the AXI-Stream of `rbb_if` (`clk`); true: UART frames on `rbb_if.tx` |
@@ -280,6 +282,7 @@ All of them take `msg, clk, rbb_if` and, when they wait for answers, `answers`; 
 | `rbb_write_ir` | `ir_value, msg, clk, rbb_if, answers [, ..., jtag_config]` | 3 per bit (head and tail included) + 14 + 2 per idle cycle | IR scan of the target TAP (ones to the head and tail bits); checks the `"01"` it captured |
 | `rbb_scan_dr`  | `data_value, data_out (out), msg, clk, rbb_if, answers [, ..., jtag_config]` | 3 per bit (head and tail included) + 12 + 2 per idle cycle | DR scan of the target TAP (zeros to the head and tail bits), returns the value it captured (`'X'` and an alert when answers are missing) |
 | `rbb_check_dr` | `data_value, data_exp, msg, clk, rbb_if, answers [, alert_level, ..., jtag_config]` | as `rbb_scan_dr` | DR scan, then compares with `data_exp` (`'-'`: don't care bit) |
+| `rbb_check_answers` | `msg, answers [, scope, msg_id_panel, config]` | 0 | Every `'R'` sent through the transport of `config` answered, no answer without `'R'`: one alert otherwise |
 
 A scan goes from Run-Test/Idle to Run-Test/Idle; for each bit: TCK low with TMS and TDI, `'R'`, TCK high (`bitbang_scan` of OpenOCD), LSB first, the last bit with TMS = 1. On the AXI-Stream, a byte is driven on the falling edge of `clk` and taken on a rising edge with `tready` (one byte per cycle at most; an alert after `config.timeout`). On the UART, the procedure returns after the stop bit of the last byte.
 
@@ -310,14 +313,14 @@ Through a UART (the DUT behind a UART receiver and transmitter): `config.uart` =
 
 ## OpenOCD co-simulation kit
 
-`asylum:verification:openocd` (`openocd.core`, files in `src_openocd/`) connects a real OpenOCD (remote_bitbang adapter, TCP) to a GHDL testbench, so that the JTAG logic of an IP is checked with the debugger that drives it on the board. It has no dependency; the IPs depend on it in the fileset of their co-simulation target. It is tested here by `sim_openocd_pin` and `sim_openocd_byte` ([Design Verification](#design-verification)).
+`asylum:verification:openocd` (`openocd.core`, files in `openocd/`) connects a real OpenOCD (remote_bitbang adapter, TCP) to a GHDL testbench, so that the JTAG logic of an IP is checked with the debugger that drives it on the board. It has no dependency; the IPs depend on it in the fileset of their co-simulation target. It is tested here by `sim_openocd_pin` and `sim_openocd_byte` ([Design Verification](#design-verification)).
 
 | File | Library / copied to | Role |
 |------|---------------------|------|
 | `rbb_server.c` | `rbb/rbb_server.c` | TCP server of the remote_bitbang adapter, built as `./librbb.so` and called through GHDL VHPIDIRECT. The first call waits 120 s at most for OpenOCD on 127.0.0.1:`RBB_PORT` (environment, default 9824); no call waits for a command, so the simulation keeps running |
-| `rbb_pkg.vhd`  | `asylum_uvvm` | VHPIDIRECT binding. BYTE mode, the DUT decodes the bytes: `rbb_recv` (next byte, `RBB_NONE` = -1: none yet, `RBB_CLOSED` = -2), `rbb_send(c)`. PIN mode, the DUT is a TAP: `rbb_tick(tdo)` decodes the commands up to the next pin change, answers `'R'` with `tdo` and returns the pins (bits `RBB_TCK` 0, `RBB_TMS` 1, `RBB_TDI` 2, `RBB_QUIT` 3, `RBB_TRST` 4, `RBB_SRST` 5; `'B'` / `'b'` ignored) |
-| `rbb_axis.vhd` | `asylum_uvvm` | Entity of the BYTE mode: the bytes of OpenOCD on `m_axis`, the answers of the DUT on `s_axis` (always ready; a bit other than `'0'` / `'L'` is sent as 1, the pull-up of TDO, with a warning giving the byte and the time), one byte each way per cycle of `clk_i` at most, after the reset; `quit_o` when OpenOCD closes the connection |
-| `rbb_jtag.vhd` | `asylum_uvvm` | Entity of the PIN mode: `tck_o`, `tms_o`, `tdi_o`, `trst_b_o`, `srst_b_o`, `tdo_i` (`'0'` / `'L'`: 0, anything else: 1, the pull-up of TDO), `quit_o`. Generic `CLK_DIV`: `rbb_tick` every `CLK_DIV` cycles of `clk_i`, so at least `CLK_DIV` cycles between two pin changes (TCK period >= 2 `CLK_DIV` cycles) |
+| `rbb_pkg.vhd`  | `asylum_uvvm` | VHPIDIRECT binding. BYTE mode, the DUT decodes the bytes: `rbb_recv` (next byte, `RBB_NONE` = -1: none yet, `RBB_CLOSED` = -2), `rbb_send(c)`. PIN mode, the DUT is a TAP: `rbb_tick(tdo)` decodes the commands up to the next pin change, answers `'R'` with `tdo` and returns the pins (bits `RBB_TCK` 0, `RBB_TMS` 1, `RBB_TDI` 2, `RBB_QUIT` 3, `RBB_TRST` 4, `RBB_SRST` 5, `RBB_TDO_X` 6: an `'R'` was answered while `tdo` = -1, unknown; `'B'` / `'b'` ignored) |
+| `rbb_axis.vhd` | `asylum_uvvm` | Entity of the BYTE mode: the bytes of OpenOCD on `m_axis`, the answers of the DUT on `s_axis` (always ready; `'0'` / `'L'` is sent as 0, `'1'` / `'H'` / `'Z'` as 1, the pull-up of TDO; `'U'`, `'X'`, `'W'`, `'-'` is a bug of the DUT: sent as 1 with a report of severity `TDO_X_SEVERITY`, `failure` by default, giving the byte and the time), one byte each way per cycle of `clk_i` at most, after the reset; `quit_o` when OpenOCD closes the connection |
+| `rbb_jtag.vhd` | `asylum_uvvm` | Entity of the PIN mode: `tck_o`, `tms_o`, `tdi_o`, `trst_b_o`, `srst_b_o`, `tdo_i` (`'0'` / `'L'`: 0, `'1'` / `'H'` / `'Z'`: 1, the pull-up of TDO; `'U'`, `'X'`, `'W'`, `'-'` read by OpenOCD: sent as 1 with a report of severity `TDO_X_SEVERITY`, `failure` by default), `quit_o`. Generic `CLK_DIV`: `rbb_tick` every `CLK_DIV` cycles of `clk_i`, so at least `CLK_DIV` cycles between two pin changes (TCK period >= 2 `CLK_DIV` cycles) |
 | `cosim.sh`     | `rbb/cosim.sh` | Hooks of the co-simulation target (below) |
 | `check.tcl`    | `rbb/check.tcl` | Tcl procedures of a .cfg without GDB script (`source rbb/check.tcl` after `init`): `check <name> <got> <exp>` compares a `drscan` result with a value (`OK` / `FAIL` line), `scenario_end` prints `SCENARIO PASS` (or `SCENARIO FAIL`) and shuts OpenOCD down |
 
@@ -397,47 +400,49 @@ One self-checking UVVM testbench per BFM, in `sim/<bfm>/`, against a testbench-o
 
 - `tb_apb`: APB3 slave model `tb_apb_slave` (memory of 256 words, a value derived from the address after the reset, `wait_states` cycles with `pready` low, `pslverr` at one address, `prdata` at `'X'` outside the end of a read) with a protocol checker (setup phase of one cycle, `psel`, `penable`, `paddr`, `pwrite`, `pwdata` held until `pready`).
 - `tb_jtag`: IEEE 1149.1 TAP model `tb_jtag_tap` (16-state controller, `IR_WIDTH`-bit IR, IDCODE, BYPASS, a `DR_WIDTH`-bit user data register, TRST* and power-on reset, a wrong Capture-IR value on request) whose state is checked to be Run-Test/Idle after each procedure (Test-Logic-Reset after `jtag_trst`); monitors: TMS / TDI change only while TCK is low, count of the TRST* pulses and of the TCK edges, and `jtag_ir_capture_monitor` of the BFM, which checks every IR scan of every scenario.
-- `tb_rbb`: the remote_bitbang BFM drives a testbench-only decoder `tb_rbb_decoder` (the commands of the table above, one per cycle, `s_axis_tready` low while an answer is pending, an error on any other byte; on request, `'R'` not answered or `s_axis_tready` held low) in front of the chain of the three TAP models of `tb_jtag` (pull-up on TDO). In the scenario `uart`, the commands are received from `rbb_if.tx` and the answers sent back with the UVVM UART BFM (16 clock cycles per bit). The state of the TAPs is checked to be Run-Test/Idle after each scan; monitors: TMS / TDI change only while TCK is low, count of the TCK edges and of the TRST* pulses, count of the commands taken by the decoder.
+- `tb_rbb`: the remote_bitbang BFM drives a testbench-only decoder `tb_rbb_decoder` (the commands of the table above, one per cycle, `s_axis_tready` low while an answer is pending, an error on any other byte; on request, `'R'` not answered, `s_axis_tready` held low or an answer to `'B'`) in front of the chain of the three TAP models of `tb_jtag` (pull-up on TDO). In the scenario `uart`, the commands are received from `rbb_if.tx` and the answers sent back with the UVVM UART BFM (16 clock cycles per bit). The state of the TAPs is checked to be Run-Test/Idle after each scan; monitors: TMS / TDI change only while TCK is low, count of the TCK edges and of the TRST* pulses, count of the commands taken by the decoder; `rbb_check_answers` on both transports at the end of each scenario.
 - `tb_openocd` (`sim_openocd_*`): OpenOCD 0.12 runs `sim/openocd/tap.cfg` (IDCODE, three DR scans of the 16-bit user data register, TRST while USER is selected then IDCODE after an IR scan, SRST) on the TAP model of `tb_jtag`, through `rbb_jtag` (`MODE` = `pin`, `CLK_DIV` 4) or through `rbb_axis` and `tb_rbb_decoder` (`MODE` = `byte`). The testbench checks that OpenOCD closed the connection, drove TCK, asserted TRST* and SRST*, that the TRST* pulse reset the TAP (USER instruction before, Test-Logic-Reset and IDCODE after: OpenOCD scans the IR after TRST, so it cannot see it), and in PIN mode that the pins changed 4 cycles apart at least; in BYTE mode that it read TDO and switched the LED on.
 - `tb_jtag` with `MODEL` = `chain`: `TDI -> TAP 0 -> TAP 1 -> TAP 2 -> TDO`, IR of 8, 5 and 4 bits, a different IDCODE and user data register width (12, 33, 3 bits) per TAP, pull-ups between the TAPs. The instruction of every TAP is checked after each targeted IR scan (the target holds its opcode, the others BYPASS). Two Capture-IR monitors run in every chain scenario: one on the whole chain (`ir_width` 17, `head_ir` 0), one on TAP 1 at its place (`head_ir` 4).
 
 Expected alerts of the BFM procedures (mismatch, `pslverr`, timeout) are raised with severity `WARNING` and counted with `get_alert_counter`, so that a failing count check (`ERROR`) is never hidden by an expected error. The Capture-IR monitor is concurrent, so its severity cannot change with the scenario: its expected alerts stay `ERROR` (`increment_expected_alerts_and_stop_limit`) and their count is checked with `TB_ERROR`. The same rule, the other way round, for the expected `TB_ERROR` of `jtag_trst` (count checked with `ERROR`).
 
+`report_alert_counters(FINAL)` only prints the counters: the exit code of the simulation, so the verdict of FuseSoC and of the CI, depends on the stop limits only. Each testbench therefore ends with `check_value(shared_uvvm_status.mismatch_on_expected_simulation_errors_or_worse, 0, TB_FAILURE, ...)`: an expected `ERROR` that did not come, or one more, fails the run, even when a stop limit was raised for an expected error.
+
 | Target | Scenario | Checks |
 |--------|----------|-------:|
-| `sim_apb_reset_values` | Read of the slave memory after the reset (one address per address bit) | 10 |
-| `sim_apb_write_read`   | Write then read back, data narrower than `pwdata`, don't care bits, mismatch of `apb_check` | 6 |
-| `sim_apb_back_to_back` | 4 writes and 4 reads back to back, 2 cycles per transfer | 6 |
-| `sim_apb_wait_states`  | 1, 3 and `max_wait_cycles` wait states, duration of each transfer | 6 |
-| `sim_apb_pslverr`      | `pslverr` expected (no alert), not expected and missing (one alert each) | 5 |
-| `sim_apb_timeout`      | `max_wait_cycles` + 1 wait states: timeout alert, then a normal transfer | 3 |
-| `sim_jtag_reset_trst`  | TRST* pulse then TMS reset, IDCODE selected | 11 |
-| `sim_jtag_reset_tms`   | Reset by TMS only (no TRST* pulse), IDCODE selected | 11 |
-| `sim_jtag_idcode`      | IDCODE read, don't care bits, mismatch of `jtag_check_dr` | 11 |
-| `sim_jtag_bypass`      | BYPASS and an undecoded opcode: one bit delay, capture 0 | 13 |
-| `sim_jtag_user_dr`     | 40-bit user data register, IR then DR scans | 17 |
-| `sim_jtag_idle`        | Number of TCK cycles of each procedure, `idle_cycles` | 17 |
-| `sim_jtag_trst`        | `jtag_trst` alone: 2 periods, one TRST* pulse, no TCK edge, TCK low and TMS = 1, Test-Logic-Reset then IDCODE; `TB_ERROR` and no pulse without TRST* | 16 |
-| `sim_jtag_ir_capture`  | Capture-IR monitor: IR scans checked, TRST* in Shift-IR (the monitor restarts from Test-Logic-Reset), IR scan of `ir_width` + 3 bits | 12 |
-| `sim_jtag_ir_capture_error` | Capture-IR monitor: wrong captured value (MSB set, LSB `"01"`) and IR scan of `ir_width` - 1 bits, one alert each | 7 |
-| `sim_jtag_ir8`         | Every JTAG scenario with an 8-bit IR, a 7-bit user data register and TCK 30 ns | 115 |
-| `sim_jtag_chain_idcode`     | Chain: IDCODE of every TAP after the reset in one scan; each TAP as the target: IDCODE written to it alone (the others stay in BYPASS), read with `jtag_check_dr` and `jtag_scan_dr` | 42 |
-| `sim_jtag_chain_bypass`     | Chain: every TAP in BYPASS (8 bits delayed by 3); each TAP as the target in BYPASS: 1-bit scan (capture 0), 8-bit scan | 48 |
-| `sim_jtag_chain_user_dr`    | Chain: user data register of each TAP written, read back after the scans of the other TAPs, then the whole chain in one scan (every value at its place) | 48 |
-| `sim_jtag_chain_ir_capture` | Chain: wrong Capture-IR value of each TAP (alert of the whole chain monitor, and of the TAP 1 monitor for TAP 1 only); `head_ir` one bit too large: alert of `jtag_write_ir` | 22 |
-| `sim_rbb_commands` | Bytes of `rbb_write_cmd` (every value of TCK, TMS, TDI), `rbb_reset_cmd` (every value of TRST, SRST), `rbb_blink_cmd`, three commands in one `rbb_command`; commands taken, no answer | 22 |
-| `sim_rbb_tms`      | `rbb_tms`, `rbb_reset` without and with TRST*, `rbb_idle` (4 and 0 cycles): state of the TAPs, number of commands and of TCK cycles, TCK low, TRST* pulses | 35 |
-| `sim_rbb_read`     | `rbb_read` in Run-Test/Idle (pull-up), then one `rbb_read` per bit of the IDCODE in Shift-DR; one answer per read | 5 |
-| `sim_rbb_idcode`   | IDCODE of the whole chain; each TAP as the target (head / tail bits): IDCODE written to it alone, read with `rbb_check_dr` and `rbb_scan_dr`, then the target in BYPASS: 8 bits delayed by the chain (the head bits reach TDO) | 39 |
-| `sim_rbb_user_dr`  | User data register of each TAP with 2 idle cycles per scan (number of TCK cycles), then the whole chain in one scan | 31 |
-| `sim_rbb_uart`     | The commands and the answers as UART frames: reset, IDCODE of the chain, user data register of TAP 1, `rbb_read`, TRST, SRST, LED | 14 |
-| `sim_rbb_errors`   | Mismatch (one alert) and don't care bits of `rbb_check_dr`; `'R'` not answered: alerts of `rbb_read` (`'X'`) and `rbb_scan_dr` (data `'X'`); a command not taken; `head_ir` one bit too large: alert of `rbb_write_ir` | 14 |
-| `sim_openocd_pin`  | Co-simulation, PIN mode: `SCENARIO PASS` of OpenOCD (5 checks of `tap.cfg`), and the checks of the testbench | 7 |
-| `sim_openocd_byte` | Co-simulation, BYTE mode: `SCENARIO PASS` of OpenOCD (5 checks of `tap.cfg`), and the checks of the testbench | 8 |
+| `sim_apb_reset_values` | Read of the slave memory after the reset (one address per address bit) | 11 |
+| `sim_apb_write_read`   | Write then read back, data narrower than `pwdata`, don't care bits, mismatch of `apb_check` | 7 |
+| `sim_apb_back_to_back` | 4 writes and 4 reads back to back, 2 cycles per transfer | 7 |
+| `sim_apb_wait_states`  | 1, 3 and `max_wait_cycles` wait states, duration of each transfer | 7 |
+| `sim_apb_pslverr`      | `pslverr` expected (no alert), not expected and missing (one alert each) | 6 |
+| `sim_apb_timeout`      | `max_wait_cycles` + 1 wait states: timeout alert, alert of the slave model (abandoned transfer) counted, then a normal transfer | 5 |
+| `sim_jtag_reset_trst`  | TRST* pulse then TMS reset, IDCODE selected | 12 |
+| `sim_jtag_reset_tms`   | Reset by TMS only (no TRST* pulse), IDCODE selected | 12 |
+| `sim_jtag_idcode`      | IDCODE read, don't care bits, mismatch of `jtag_check_dr` | 12 |
+| `sim_jtag_bypass`      | BYPASS and an undecoded opcode: one bit delay, capture 0 | 14 |
+| `sim_jtag_user_dr`     | 40-bit user data register, IR then DR scans | 18 |
+| `sim_jtag_idle`        | Number of TCK cycles of each procedure, `idle_cycles` | 18 |
+| `sim_jtag_trst`        | `jtag_trst` alone: 2 periods, one TRST* pulse, no TCK edge, TCK low and TMS = 1, Test-Logic-Reset then IDCODE; `TB_ERROR` and no pulse without TRST* | 17 |
+| `sim_jtag_ir_capture`  | Capture-IR monitor: IR scans checked, TRST* in Shift-IR (the monitor restarts from Test-Logic-Reset), IR scan of `ir_width` + 3 bits | 13 |
+| `sim_jtag_ir_capture_error` | Capture-IR monitor: wrong captured value (MSB set, LSB `"01"`) and IR scan of `ir_width` - 1 bits, one alert each | 8 |
+| `sim_jtag_ir8`         | Every JTAG scenario with an 8-bit IR, a 7-bit user data register and TCK 30 ns | 116 |
+| `sim_jtag_chain_idcode`     | Chain: IDCODE of every TAP after the reset in one scan; each TAP as the target: IDCODE written to it alone (the others stay in BYPASS), read with `jtag_check_dr` and `jtag_scan_dr` | 43 |
+| `sim_jtag_chain_bypass`     | Chain: every TAP in BYPASS (8 bits delayed by 3); each TAP as the target in BYPASS: 1-bit scan (capture 0), 8-bit scan | 49 |
+| `sim_jtag_chain_user_dr`    | Chain: user data register of each TAP written, read back after the scans of the other TAPs, then the whole chain in one scan (every value at its place) | 49 |
+| `sim_jtag_chain_ir_capture` | Chain: wrong Capture-IR value of each TAP (alert of the whole chain monitor, and of the TAP 1 monitor for TAP 1 only); `head_ir` one bit too large: alert of `jtag_write_ir` | 23 |
+| `sim_rbb_commands` | Bytes of `rbb_write_cmd` (every value of TCK, TMS, TDI), `rbb_reset_cmd` (every value of TRST, SRST), `rbb_blink_cmd`, three commands in one `rbb_command`; commands taken, no answer | 25 |
+| `sim_rbb_tms`      | `rbb_tms`, `rbb_reset` without and with TRST*, `rbb_idle` (4 and 0 cycles): state of the TAPs, number of commands and of TCK cycles, TCK low, TRST* pulses | 38 |
+| `sim_rbb_read`     | `rbb_read` in Run-Test/Idle (pull-up), then one `rbb_read` per bit of the IDCODE in Shift-DR; one answer per read | 8 |
+| `sim_rbb_idcode`   | IDCODE of the whole chain; each TAP as the target (head / tail bits): IDCODE written to it alone, read with `rbb_check_dr` and `rbb_scan_dr`, then the target in BYPASS: 8 bits delayed by the chain (the head bits reach TDO) | 42 |
+| `sim_rbb_user_dr`  | User data register of each TAP with 2 idle cycles per scan (number of TCK cycles), then the whole chain in one scan | 34 |
+| `sim_rbb_uart`     | The commands and the answers as UART frames: reset, IDCODE of the chain, user data register of TAP 1, `rbb_read`, TRST, SRST, LED | 17 |
+| `sim_rbb_errors`   | Mismatch (one alert) and don't care bits of `rbb_check_dr`; `'R'` not answered: alerts of `rbb_read` (`'X'`) and `rbb_scan_dr` (data `'X'`); a command not taken; an answer without `'R'`: alert of the next scan; `head_ir` one bit too large: alert of `rbb_write_ir` | 20 |
+| `sim_openocd_pin`  | Co-simulation, PIN mode: `SCENARIO PASS` of OpenOCD (5 checks of `tap.cfg`), and the checks of the testbench | 8 |
+| `sim_openocd_byte` | Co-simulation, BYTE mode: `SCENARIO PASS` of OpenOCD (5 checks of `tap.cfg`), and the checks of the testbench | 9 |
 
 Checks: number of `=> OK` lines of the log (for `sim_openocd_*`, those of the testbench; OpenOCD prints one `OK` line per check of `tap.cfg`). `sim_apb`, `sim_jtag`, `sim_jtag_chain` and `sim_rbb` build the testbenches only (5-bit IR, 40-bit user data register, TCK 100 ns for `sim_jtag`; chain of 3 TAPs for `sim_jtag_chain` and `sim_rbb`).
 
-The testbenches were validated with mutants of the BFMs (scratch copies, each scenario run alone): penable never set, pready ignored, pslverr not checked, no setup phase, `apb_check` that never fails, timeout one cycle early, reads sent as writes; TDO sampled after TCK fell again, MSB first, wrong TMS on the path to Shift-DR (two places), IR one bit too long or too short, no TRST* pulse, TRST* never released, reset with 2 TMS = 1 only, `idle_cycles` ignored, `jtag_check_dr` that never fails, TMS / TDI changed with the rising edge; `jtag_trst` with a TCK edge, with TMS = 0, without `TB_ERROR` when `trst_enable` is false; a monitor that never alerts, checks only the two LSB, samples TDO in Capture-IR instead of Shift-IR, ignores TRST* (two ways), keeps the last `ir_width` bits instead of the first ones, or does not clear the captured value at Capture-IR; chain: head and tail swapped (IR, DR), IR padded with zeros, DR padded with ones, head or tail bits not shifted (IR, DR), DR read value not stripped of the head bits, scan one bit short, a monitor that ignores the chain position or uses `tail_ir`; remote_bitbang: a wrong TMS byte (TCK high with TMS 0), the last byte of a TMS move with TCK high, TMS bits right first, the `'R'` of the last bit lost, answers decoded in the wrong order or one bit off, head and tail swapped (IR, DR), IR padded with zeros, DR padded with ones, the last bit without TMS = 1, data MSB first, no wait for the answers, missing answers not detected, `rbb_read` always `'1'`, reset without the final TMS 0 or with 4 TMS = 1, SRST instead of TRST, TRST / SRST or TCK / TDI swapped in the command bytes, LED inverted, `idle_cycles` ignored, UART ignored, `tready` not waited, `tvalid` not cleared, `rbb_check_dr` that never fails, Capture-IR not checked, IR scan through Select-DR only, a deaf AXI-Stream monitor, a UART monitor that drops the answers; kit: `rbb_tick` that returns the byte and `rbb_axis` that calls `rbb_tick` (BYTE and PIN modes swapped), TDO not returned (`rbb_tick`, `rbb_jtag`, `rbb_axis`), TRST not decoded, TRST / SRST swapped in `rbb_jtag`, `CLK_DIV` ignored, TCK / TDI swapped in `rbb_tick`, a byte overwritten while `tready` is low, a TAP model whose TRST* does not reset the instruction. Every one is killed by at least one scenario.
+The testbenches were validated with mutants of the BFMs (scratch copies, each scenario run alone): penable never set, pready ignored, pslverr not checked, no setup phase, `apb_check` that never fails, timeout one cycle early, reads sent as writes; TDO sampled after TCK fell again, MSB first, wrong TMS on the path to Shift-DR (two places), IR one bit too long or too short, no TRST* pulse, TRST* never released, reset with 2 TMS = 1 only, `idle_cycles` ignored, `jtag_check_dr` that never fails, TMS / TDI changed with the rising edge; `jtag_trst` with a TCK edge, with TMS = 0, without `TB_ERROR` when `trst_enable` is false; a monitor that never alerts, checks only the two LSB, samples TDO in Capture-IR instead of Shift-IR, ignores TRST* (two ways), keeps the last `ir_width` bits instead of the first ones, or does not clear the captured value at Capture-IR; chain: head and tail swapped (IR, DR), IR padded with zeros, DR padded with ones, head or tail bits not shifted (IR, DR), DR read value not stripped of the head bits, scan one bit short, a monitor that ignores the chain position or uses `tail_ir`; remote_bitbang: a wrong TMS byte (TCK high with TMS 0), the last byte of a TMS move with TCK high, TMS bits right first, the `'R'` of the last bit lost, answers decoded in the wrong order or one bit off, head and tail swapped (IR, DR), IR padded with zeros, DR padded with ones, the last bit without TMS = 1, data MSB first, no wait for the answers, missing answers not detected, `rbb_read` always `'1'`, reset without the final TMS 0 or with 4 TMS = 1, SRST instead of TRST, TRST / SRST or TCK / TDI swapped in the command bytes, LED inverted, `idle_cycles` ignored, UART ignored, `tready` not waited, `tvalid` not cleared, `rbb_check_dr` that never fails, Capture-IR not checked, IR scan through Select-DR only, a deaf AXI-Stream monitor, a UART monitor that drops the answers; kit: `rbb_tick` that returns the byte and `rbb_axis` that calls `rbb_tick` (BYTE and PIN modes swapped), TDO not returned (`rbb_tick`, `rbb_jtag`, `rbb_axis`), TRST not decoded, TRST / SRST swapped in `rbb_jtag`, `CLK_DIV` ignored, TCK / TDI swapped in `rbb_tick`, a byte overwritten while `tready` is low, a TAP model whose TRST* does not reset the instruction; an answer without `'R'` absorbed (answers counted from the start of each procedure, as before 1.4.0), a slave model that does not flag an abandoned transfer (with and without the count of its alert in `sim_apb_timeout`: the second one is caught by the verdict check only), an unknown TDO read by OpenOCD (PIN mode, BYTE mode). Every one is killed by at least one scenario.
 
 ```bash
 make sim_jtag_idcode                                   # one target (FuseSoC, GHDL)
@@ -452,11 +457,11 @@ fusesoc --cores-root . run --build-root build --no-export --run \
 ```
 uvvm.core               FuseSoC core asylum:verification:uvvm
 openocd.core            FuseSoC core asylum:verification:openocd (co-simulation kit)
-src_bfm/                BFM packages (library asylum_uvvm)
+bfm/                    BFM packages (library asylum_uvvm)
   apb_bfm_pkg.vhd       APB3 master
   jtag_bfm_pkg.vhd      IEEE 1149.1 JTAG master
   rbb_bfm_pkg.vhd       OpenOCD remote_bitbang master
-src_openocd/            co-simulation kit: rbb_server.c, rbb_pkg.vhd, rbb_axis.vhd,
+openocd/                co-simulation kit: rbb_server.c, rbb_pkg.vhd, rbb_axis.vhd,
                         rbb_jtag.vhd (library asylum_uvvm), cosim.sh, check.tcl
 sim/apb/                tb_apb: APB slave model, helpers, one package per scenario
 sim/jtag/               tb_jtag: TAP model, helpers, one package per scenario

@@ -32,6 +32,8 @@
 -- Date        Version  Author   Description
 -- 2026-11-24  1.0      mrosiere Created
 -- 2026-11-24  1.1      mrosiere TRST* checked on the TAP
+-- 2026-12-04  1.2      mrosiere Verdict : serious alerts as expected ;
+--                               extra_i of tb_rbb_decoder
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -149,6 +151,7 @@ begin  -- architecture sim
       ,tdo_i           => tdo
       ,mute_i          => '0'
       ,stall_i         => '0'
+      ,extra_i         => '0'
       ,cmd_cnt_o       => open
       );
 
@@ -238,6 +241,9 @@ begin  -- architecture sim
       check_value(v_blink   , ERROR, "OpenOCD switched the LED on ('B')", C_SCOPE);
     end if;
     report_alert_counters(FINAL);
+    -- report_alert_counters only prints : an expected alert of severity
+    -- ERROR or worse that did not come (or one more) must fail the run
+    check_value(shared_uvvm_status.mismatch_on_expected_simulation_errors_or_worse, 0, TB_FAILURE, "Serious alerts as expected (alert counters above)", C_SCOPE);
     std.env.stop;
     wait;
   end process p_main;
