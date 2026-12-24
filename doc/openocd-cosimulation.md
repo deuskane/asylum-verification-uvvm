@@ -147,8 +147,7 @@ scenario_end
 ```
 
 - `check <name> <got> <expected>` compares the result of a `drscan` with a value, and prints an `OK` or
-  a `FAIL` line. Compare 64 bits at most: above, two different values can give `OK`. Read a longer
-  register in several fields: `drscan tb.tap 64 0 8 0` returns a list, the low bits first.
+  a `FAIL` line. The expected value is hexadecimal with `0x`, of any width, or decimal.
 - `scenario_end` prints `SCENARIO PASS` or `SCENARIO FAIL`, then stops OpenOCD.
 
 ## GDB script

@@ -32,9 +32,10 @@ CAPI=2:
 #                               of severity TDO_X_SEVERITY (failure) in
 #                               rbb_jtag and rbb_axis ; directory
 #                               openocd/ (was src_openocd/)
+# 2026-12-24  1.1.1    mrosiere check.tcl : check exact above 64 bits
 #-----------------------------------------------------------------------------
 
-name        : asylum:verification:openocd:1.1.0
+name        : asylum:verification:openocd:1.1.1
 description : OpenOCD co-simulation kit (remote_bitbang server, GHDL binding, hooks)
 
 #=========================================
