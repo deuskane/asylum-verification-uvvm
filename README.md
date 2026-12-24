@@ -303,7 +303,7 @@ The resets and the idle cycles act on every TAP. Example, a chain of three TAPs 
 |------|---------|-------------------------|
 | `'0'` to `'7'` | Write TCK, TMS, TDI: bits 2, 1, 0 | `rbb_write_cmd(tck, tms, tdi)` |
 | `'R'` | Read TDO: the DUT answers `'0'` or `'1'` | |
-| `'r'` to `'u'` | Set TRST, SRST: bits 1, 0, `1` is asserted | `rbb_reset_cmd(trst, srst)` |
+| `'r'`, `'s'`, `'t'`, `'u'` | Assert nothing, SRST, TRST, both | `rbb_reset_cmd(trst, srst)`, `'1'` is asserted |
 | `'B'`, `'b'` | LED on, LED off | `rbb_blink_cmd(led)` |
 
 The functions return strings for `rbb_command`, for example `rbb_command(rbb_reset_cmd('1', '0') & rbb_blink_cmd('1'), "TRST, LED on", clk, rbb_if)`.
