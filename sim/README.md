@@ -49,7 +49,7 @@ TDO on the falling edge. This mutant is equivalent.
 | Other TAPs filled with zeros in an instruction scan | `chain_idcode`, `chain_bypass`, `chain_user_dr` |
 | Other TAPs filled with ones in a data scan | `chain_bypass` |
 | Head or tail bits not shifted, instruction scan | Every `chain_*` scenario |
-| Head bits not shifted, data scan | Two `chain_*` scenarios |
+| Head bits not shifted, data scan | `chain_idcode`, `chain_user_dr` |
 | Tail bits not shifted, data scan | `chain_user_dr` |
 | Head bits left in the data read | `chain_idcode`, `chain_bypass`, `chain_user_dr` |
 | Scan one bit short | Every scenario of `tb_jtag` |

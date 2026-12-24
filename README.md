@@ -49,7 +49,7 @@ No block diagram: each BFM is one VHDL package.
 
 ## Getting Started
 
-Add `asylum:verification:uvvm` to the `depend` list of the simulation fileset of your core (FuseSoC setup: [using an Asylum IP](https://github.com/deuskane/asylum-project/blob/main/doc/using-an-ip.md)), then call the procedures in your testbench. Example with the APB BFM, 8 address bits and 32 data bits:
+Add `asylum:verification:uvvm` to the `depend` list of the simulation fileset of your core (FuseSoC setup: [using an Asylum IP](https://github.com/deuskane/asylum-project/blob/main/doc/using-an-ip.md)), then call the procedures in your testbench. With GHDL, the target needs the analyze option `-frelaxed`: UVVM does not compile without it. Example with the APB BFM, 8 address bits and 32 data bits:
 
 ```vhdl
 library uvvm_util;
@@ -87,6 +87,8 @@ A BFM drives the signals of its interface record, which the testbench connects t
 > [!IMPORTANT]
 > Initialize the signal with `init_<name>_if_signals`, as in the example above. Without it, the BFM drives `'U'` on the fields that come from the DUT.
 
+Call the procedures of one interface from a single process. A second process is a second driver: the signals go to `'X'`.
+
 The procedures end with the optional parameters `scope`, `msg_id_panel` and `config`; pass them by name. `apb_check`, `jtag_check_dr` and `rbb_check_dr` compare with an expected value, where `'-'` is a don't care bit. A difference raises an alert of severity `alert_level`, an optional parameter placed before `scope` (default `error`).
 
 ### APB: `apb_bfm_pkg`
@@ -103,7 +105,7 @@ The procedures end with the optional parameters `scope`, `msg_id_panel` and `con
 | Procedure | Parameters | Description |
 |-----------|------------|-------------|
 | `apb_write` | `addr_value, data_value, msg, clk, apb_if` | One write. Data narrower than `pwdata` is extended with zeros |
-| `apb_read` | `addr_value, data_value, msg, clk, apb_if` | One read, returned in the variable `data_value` |
+| `apb_read` | `addr_value, data_value, msg, clk, apb_if` | One read, returned in the variable `data_value`, of the same width as `prdata` |
 | `apb_check` | `addr_value, data_exp, msg, clk, apb_if` | One read, compared with `data_exp` |
 
 ### JTAG: `jtag_bfm_pkg`
@@ -171,6 +173,7 @@ use     asylum_uvvm.rbb_bfm_pkg.all;
   s_axis_tdata  <= rbb_if.tdata;
   s_axis_tvalid <= rbb_if.tvalid;
   rbb_if.tready <= s_axis_tready;
+  m_axis_tready <= '1';                               -- not driven by the monitor
   rbb_axis_monitor(clk, m_axis_tdata, m_axis_tvalid, m_axis_tready, answers);
 
   -- In the sequencer process
@@ -389,7 +392,7 @@ Not simulated: values of `match_strictness` other than the default, and the GDB 
 | `asylum:utils:pkg` (>= 1.10.0) | [asylum-utils-pkg](https://github.com/deuskane/asylum-utils-pkg) | `string_pkg`, testbenches only |
 | `asylum:verification:openocd` (>= 1.1.0) | This repository | Co-simulation kit, `sim_openocd_*` only |
 
-Used by the testbenches of [JTAG](https://github.com/deuskane/asylum-debug-jtag), [regtool](https://github.com/deuskane/asylum-utils-generators) and [PicoSoC](https://github.com/deuskane/asylum-soc-picosoc). All the IPs: [asylum-project](https://github.com/deuskane/asylum-project).
+Used by the testbenches of [JTAG](https://github.com/deuskane/asylum-debug-jtag), [regtool](https://github.com/deuskane/asylum-utils-generators), the [32-bit processor](https://github.com/deuskane/asylum-processor-WardRV) and [PicoSoC](https://github.com/deuskane/asylum-soc-picosoc). All the IPs: [asylum-project](https://github.com/deuskane/asylum-project).
 
 ## License
 

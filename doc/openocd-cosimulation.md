@@ -56,8 +56,9 @@ filesets:
 
 targets:
   sim_openocd:
-    filesets_append : [sim_openocd]
+    filesets        : [hdl, sim_openocd]      # hdl: the fileset of your RTL
     toplevel        : tb_<ip>_openocd
+    default_tool    : ghdl
     hooks :
       pre_build : [cosim_build]
       pre_run   : [cosim_start]
@@ -116,7 +117,8 @@ BYTE mode:
 - The entities start after the release of `arst_b_i`. The simulation then waits for OpenOCD, 120 s at
   most.
 - `quit_o` rises when OpenOCD quits, is killed, or never came. End the simulation on it, and keep a
-  time limit in the testbench.
+  time limit in the testbench. The simulation runs while OpenOCD works, so its simulated time changes
+  from run to run: give a large limit.
 - `'Z'` and `'H'` on TDO are read as 1, as with a pull-up. `'U'`, `'X'`, `'W'` and `'-'` are a bug of
   the DUT: they are reported, and sent as 1.
 
@@ -145,7 +147,8 @@ scenario_end
 ```
 
 - `check <name> <got> <expected>` compares the result of a `drscan` with a value, and prints an `OK` or
-  a `FAIL` line.
+  a `FAIL` line. Compare 64 bits at most: above, two different values can give `OK`. Read a longer
+  register in several fields: `drscan tb.tap 64 0 8 0` returns a list, the low bits first.
 - `scenario_end` prints `SCENARIO PASS` or `SCENARIO FAIL`, then stops OpenOCD.
 
 ## GDB script
@@ -162,8 +165,10 @@ must open both ports.
 - `check` prints the logs, and fails unless the last one has the line `SCENARIO PASS`. The last one is
   `gdb.log` with GDB, `openocd.log` without.
 
-The testbench can write a file `cosim.cfg` with `VAR=value` lines: they are exported to OpenOCD and
-GDB.
+The testbench can write a file `cosim.cfg` with `VAR=value` lines, before the release of `arst_b_i`:
+they are exported to OpenOCD and GDB.
+
+Environment variables of the hooks and of the server:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -178,7 +183,8 @@ has them.
 
 ## Limits and pitfalls
 
-- Two co-simulations on the same host need two values of `RBB_PORT`, and of the ports of GDB and TCL.
-  In the CI, each target has its own container.
+- Two co-simulations on the same host need two values of `RBB_PORT`, and of the GDB, TCL and telnet
+  ports of OpenOCD, which stops if a port is taken. Disable the ports that you do not use, for example
+  `telnet_port disabled`. In the CI, each target has its own container.
 - After a TRST, OpenOCD 0.12 assumes that every TAP is in BYPASS: a `drscan` without a new `irscan`
   stops it on an assertion. Always do an `irscan` after `adapter assert trst`.
